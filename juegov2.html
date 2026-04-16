@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Los Aprendices Matemáticos - Visual Novel</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Ubuntu:wght@400;700&display=swap');
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: #0b0c10;
+            font-family: 'Ubuntu', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #c5c6c7;
+            overflow: hidden;
+        }
+
+        #vn-container {
+            width: 100%;
+            max-width: 900px;
+            height: 100%;
+            max-height: 600px;
+            background: linear-gradient(180deg, #1f2833 0%, #0b0c10 100%);
+            position: relative;
+            border: 2px solid #66fcf1;
+            box-shadow: 0 0 20px rgba(102, 252, 241, 0.2);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Indicadores de estado */
+        #hud {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            right: 15px;
+            display: flex;
+            justify-content: space-between;
+            font-family: 'Press Start 2P', cursive;
+            font-size: 10px;
+            color: #45a29e;
+            z-index: 10;
+        }
+
+        /* Área central para imágenes de personajes o fondos (Placeholder) */
+        #scene {
+            flex-grow: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        .character-sprite {
+            width: 150px;
+            height: 150px;
+            background-color: rgba(255, 255, 255, 0.05);
+            border: 1px dashed #45a29e;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: #45a29e;
+            font-size: 12px;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        /* Opciones */
+        #choices-container {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            width: 80%;
+            z-index: 20;
+            display: none;
+        }
+
+        .choice-btn {
+            background-color: rgba(31, 40, 51, 0.9);
+            border: 2px solid #45a29e;
+            color: #ffffff;
+            padding: 15px;
+            font-size: 16px;
+            font-family: 'Ubuntu', sans-serif;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: all 0.2s;
+        }
+
+        .choice-btn:hover {
+            background-color: #45a29e;
+            color: #0b0c10;
+        }
+
+        /* Caja de Diálogo */
+        #dialog-box {
+            height: 160px;
+            background-color: rgba(11, 12, 16, 0.95);
+            border-top: 3px solid #66fcf1;
+            position: relative;
+            padding: 20px 30px;
+            box-sizing: border-box;
+            cursor: pointer;
+        }
+
+        #speaker-name {
+            position: absolute;
+            top: -20px;
+            left: 20px;
+            background-color: #66fcf1;
+            color: #0b0c10;
+            padding: 5px 15px;
+            font-weight: bold;
+            font-size: 18px;
+            border-radius: 3px;
+            box-shadow: 2px 2px 0px #45a29e;
+            display: none;
+        }
+
+        #dialog-text {
+            font-size: 18px;
+            line-height: 1.5;
+            color: #e0e0e0;
+        }
+
+        .math-text {
+            font-family: monospace;
+            color: #fdb44b;
+            background: rgba(255,255,255,0.1);
+            padding: 2px 5px;
+            border-radius: 3px;
+        }
+
+        .click-indicator {
+            position: absolute;
+            bottom: 15px;
+            right: 20px;
+            font-size: 14px;
+            color: #66fcf1;
+            animation: blink 1s infinite;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="vn-container">
+    <div id="hud">
+        <div id="floor-display">PISO: 1/4</div>
+        <div id="lives-display">GRUPO: Confiado, Neutro, Introvertido</div>
+    </div>
+
+    <div id="scene">
+        <div id="char-sprite" class="character-sprite">Sprite<br>Personaje</div>
+    </div>
+
+    <div id="choices-container"></div>
+
+    <div id="dialog-box" onclick="advanceStory()">
+        <div id="speaker-name">Nombre</div>
+        <div id="dialog-text">Haz clic para comenzar la aventura...</div>
+        <div id="click-icon" class="click-indicator">▼</div>
+    </div>
+</div>
+
+<script>
+    // Variables de estado
+    let currentLine = 0;
+    let currentFloor = 1;
+    let survivors = ["Confiado", "Neutro", "Introvertido"];
+    let isWaitingForChoice = false;
+
+    // Elementos del DOM
+    const dialogText = document.getElementById('dialog-text');
+    const speakerName = document.getElementById('speaker-name');
+    const choicesContainer = document.getElementById('choices-container');
+    const dialogBox = document.getElementById('dialog-box');
+    const clickIcon = document.getElementById('click-icon');
+    const floorDisplay = document.getElementById('floor-display');
+    const livesDisplay = document.getElementById('lives-display');
+    const charSprite = document.getElementById('char-sprite');
+
+    // Guión de la Novela Visual (State Machine)
+    const story = [
+        { speaker: "Sistema", text: "Bienvenido al Castillo. Deben rescatar a la reina superando los desafíos de los 4 pisos." },
+        { speaker: "Sistema", text: "Si fallan, entrarán por la puerta equivocada y perderán a un miembro del equipo." },
+        
+        // PISO 1
+        { speaker: "Narrador", text: "Piso 1: El Hall de los Conjuntos (Sistemas de Archivos)", action: () => updateHud(1) },
+        { speaker: "Sistema", text: "Para abrir el ascensor, deben filtrar los permisos de un servidor corrupto." },
+        { speaker: "Reto", text: "Un directorio tiene el conjunto de archivos de sistema <span class='math-text'>S = {kernel, driver, config}</span> y usuario <span class='math-text'>U = {photo, config, doc}</span>." },
+        { speaker: "Reto", text: "¿Qué archivos pertenecen a la operación <span class='math-text'>(S ∪ U) - (S ∩ U)</span>?" },
+        { speaker: "Neutro", text: "Parece una diferencia simétrica estándar. Iré por la puerta 3.", char: true },
+        { speaker: "Introvertido", text: "E-es que... si quitamos lo que se repite, solo queda la puerta 3...", char: true },
+        { speaker: "Sistema", text: "Es tu turno de elegir una puerta:", choices: [
+            { text: "1. {kernel, driver, config, photo, doc} (Trampa)", next: "game_over_1" },
+            { text: "2. {config} (Trampa)", next: "game_over_1" },
+            { text: "3. {kernel, driver, photo, doc}", next: "piso_2" }
+        ]},
+
+        // PISO 2
+        { id: "piso_2", speaker: "Narrador", text: "¡Correcto! Pasan al Piso 2: El Pasillo de las Relaciones.", action: () => updateHud(2) },
+        { speaker: "Sistema", text: "Deben mapear cómo se conectan las tablas de la base de datos." },
+        { speaker: "Reto", text: "Una relación R en el conjunto A={1,2,3} está definida por una matriz identidad (1s en la diagonal principal, 0s en el resto)." },
+        { speaker: "Reto", text: "¿Qué tipo de relación representa para la integridad referencial?" },
+        { speaker: "Neutro", text: "Hay muchos ceros, debe ser una relación vacía o asimétrica... iré por la 2.", char: true },
+        { speaker: "Introvertido", text: "Espera... la diagonal principal son todos 1. Es una identidad perfecta... es la puerta 1.", char: true },
+        { speaker: "Sistema", text: "Elige rápido:", choices: [
+            { text: "1. Relación de Equivalencia (Reflexiva, Simétrica y Transitiva)", next: "piso_3" },
+            { text: "2. Seguir al Neutro (Relación Asimétrica)", next: "muerte_neutro" },
+            { text: "3. Relación de Vacío", next: "game_over_2" }
+        ]},
+
+        { id: "muerte_neutro", speaker: "Narrador", text: "El Neutro avanza confiado hacia la puerta 2..." },
+        { speaker: "Sistema", text: "¡CRASH! El Neutro falla y queda atrapado en una trampa de pinchos.", action: () => kill("Neutro") },
+        { speaker: "Introvertido", text: "¡No! Os lo dije, era la puerta 1...", char: true, jumpTo: "piso_3_alt" },
+
+        // PISO 3
+        { id: "piso_3", speaker: "Narrador", text: "¡Acierto! Pasan al Piso 3: La Galería de las Funciones.", action: () => updateHud(3) },
+        { id: "piso_3_alt", speaker: "Narrador", text: "Con pesar, los sobrevivientes avanzan al Piso 3: La Galería de las Funciones.", action: () => updateHud(3) },
+        { speaker: "Sistema", text: "Para cruzar el puente levadizo interno, deben validar un algoritmo de hashing." },
+        { speaker: "Reto", text: "Un algoritmo asigna a cada Password un Hash único (no hay colisiones) y TODOS los hashes posibles están asignados a algún password." },
+        { speaker: "Confiado", text: "Si es criptografía, tiene que ser inyectiva para que no haya colisiones. ¡La 1!", char: true },
+        { speaker: "Introvertido", text: "Si también dice que todos los hashes están ocupados... tiene que ser biyectiva... la 2.", char: true },
+        { speaker: "Sistema", text: "¿A quién le haces caso?", choices: [
+            { text: "1. Puerta 1: Inyectiva pero no Sobreyectiva (Confiado)", jumpTo: "piso_4_adv" }, // En el guion original el introvertido lo detiene, lo adaptamos
+            { text: "2. Puerta 2: Biyectiva (Introvertido)", next: "piso_4" },
+            { text: "3. Puerta 3: Solo Sobreyectiva", next: "game_over_3" }
+        ]},
+
+        { id: "piso_4_adv", speaker: "Narrador", text: "El Introvertido detiene al Confiado justo a tiempo." },
+        { speaker: "Introvertido", text: "No vayas por ahí... tiene que ser biyectiva porque abarca todo el conjunto de llegada.", char: true, jumpTo: "piso_4" },
+
+        // PISO 4
+        { id: "piso_4", speaker: "Narrador", text: "El puente baja. Han llegado al Piso 4: El Trono de la Refutación.", action: () => updateHud(4) },
+        { speaker: "Sistema", text: "El Rey Oscuro les da un algoritmo. Deben encontrar un contraejemplo." },
+        { speaker: "Reto", text: "Afirma que <span class='math-text'>f(n) = n² + n + 41</span> SIEMPRE devuelve un número primo para cualquier entero positivo n." },
+        { speaker: "Confiado", text: "¡Esto es obvio! He probado con 1 y 10 en mi cabeza y funciona. ¡El resultado es la puerta 1 o 3!", char: true },
+        { speaker: "Introvertido", text: "(Tiembla, mirando sus apuntes)... Si n es 41... todos los términos son múltiplos de 41... no puede ser primo... es la puerta 2.", char: true },
+        { speaker: "Sistema", text: "La decisión final:", choices: [
+            { text: "1. n = 10 (Trampa del Confiado)", next: "muerte_confiado" },
+            { text: "2. n = 41 (El Introvertido)", next: "victoria" },
+            { text: "3. n = 1 (Trampa del Confiado)", next: "muerte_confiado" }
+        ]},
+
+        { id: "muerte_confiado", speaker: "Narrador", text: "El Confiado corre hacia la puerta argumentando que la lógica es infalible." },
+        { speaker: "Sistema", text: "Cae en un foso. Falló el último nivel por exceso de confianza.", action: () => kill("Confiado") },
+        { speaker: "Introvertido", text: "S-solo quedo yo... Tiene que ser n = 41... entraré por la puerta 2.", char: true, jumpTo: "victoria" },
+
+        // FINALES
+        { id: "victoria", speaker: "Narrador", text: "¡La puerta se abre!" },
+        { speaker: "Sistema", text: "La princesa no estaba esperando ser rescatada... estaba terminando de programar el sistema de defensa." },
+        { speaker: "Princesa", text: "Impresionante. Has resuelto el contraejemplo de Euler." },
+        { speaker: "Princesa", text: "Quedas nombrado oficialmente como el Arquitecto Real de Sistemas." },
+        { speaker: "Sistema", text: "¡FIN DEL JUEGO! HAS GANADO.", choices: [{ text: "Jugar de nuevo", action: () => location.reload() }] },
+
+        // GAME OVERS (Fallas fatales)
+        { id: "game_over_1", speaker: "Sistema", text: "¡ERROR! Los permisos colapsaron. Has caído en la trampa de conjuntos." },
+        { speaker: "Sistema", text: "GAME OVER", choices: [{ text: "Reintentar", action: () => location.reload() }] },
+        { id: "game_over_2", speaker: "Sistema", text: "¡ERROR! La base de datos no tiene integridad. Los pinchos caen sobre todo el equipo." },
+        { speaker: "Sistema", text: "GAME OVER", choices: [{ text: "Reintentar", action: () => location.reload() }] },
+        { id: "game_over_3", speaker: "Sistema", text: "¡ERROR! Colisión de Hashes detectada. El puente levadizo se rompe." },
+        { speaker: "Sistema", text: "GAME OVER", choices: [{ text: "Reintentar", action: () => location.reload() }] }
+    ];
+
+    // Funciones de Lógica
+    function updateHud(floor) {
+        currentFloor = floor;
+        floorDisplay.innerText = `PISO: ${currentFloor}/4`;
+    }
+
+    function kill(charName) {
+        survivors = survivors.filter(s => s !== charName);
+        livesDisplay.innerText = `GRUPO: ${survivors.join(", ")}`;
+    }
+
+    function renderLine(index) {
+        const line = story[index];
+        if (!line) return;
+
+        // Ejecutar acciones invisibles si las hay
+        if (line.action) line.action();
+
+        // Mostrar u ocultar nombre
+        if (line.speaker) {
+            speakerName.innerText = line.speaker;
+            speakerName.style.display = "block";
+            
+            // Colores especiales según personaje
+            if(line.speaker === "Confiado") speakerName.style.backgroundColor = "#e94560";
+            else if(line.speaker === "Introvertido") speakerName.style.backgroundColor = "#fdb44b";
+            else if(line.speaker === "Neutro") speakerName.style.backgroundColor = "#a5a5a5";
+            else if(line.speaker === "Reto") speakerName.style.backgroundColor = "#e02401";
+            else speakerName.style.backgroundColor = "#66fcf1";
+            
+            speakerName.style.color = (line.speaker === "Neutro" || line.speaker === "Reto") ? "#fff" : "#0b0c10";
+
+        } else {
+            speakerName.style.display = "none";
+        }
+
+        // Simular Sprite del personaje
+        if(line.char) {
+            charSprite.style.opacity = "1";
+            charSprite.innerHTML = `<b>${line.speaker}</b><br>Hablando`;
+        } else {
+            charSprite.style.opacity = "0";
+        }
+
+        dialogText.innerHTML = line.text;
+
+        // Manejar opciones si las hay
+        if (line.choices) {
+            isWaitingForChoice = true;
+            clickIcon.classList.add('hidden');
+            choicesContainer.innerHTML = '';
+            choicesContainer.style.display = 'flex';
+
+            line.choices.forEach(choice => {
+                const btn = document.createElement('button');
+                btn.className = 'choice-btn';
+                btn.innerText = choice.text;
+                btn.onclick = (e) => {
+                    e.stopPropagation(); // Evitar que el clic avance la historia de fondo
+                    makeChoice(choice);
+                };
+                choicesContainer.appendChild(btn);
+            });
+        } else {
+            isWaitingForChoice = false;
+            clickIcon.classList.remove('hidden');
+            choicesContainer.style.display = 'none';
+        }
+
+        // Si es un salto directo (jumpTo) prepararlo para el siguiente clic
+        if(line.jumpTo) {
+            currentLine = story.findIndex(s => s.id === line.jumpTo) - 1; // -1 porque el advance sumará 1
+        }
+    }
+
+    function advanceStory() {
+        if (isWaitingForChoice) return; // No avanzar si hay opciones en pantalla
+        
+        currentLine++;
+        if (currentLine < story.length) {
+            // Ignorar los nodos con 'id' si llegamos a ellos de forma secuencial y no deberíamos
+            // (Una lógica de novela visual simple: si caemos en un nodo 'id' y veníamos de un flujo normal, 
+            // asumiremos que la estructura está pensada para saltarlos o entrar en ellos explícitamente).
+            // Para mantenerlo simple, aseguramos que los saltos manejen el flujo.
+            renderLine(currentLine);
+        }
+    }
+
+    function makeChoice(choice) {
+        if (choice.action) choice.action();
+        
+        if (choice.next || choice.jumpTo) {
+            const targetId = choice.next || choice.jumpTo;
+            const targetIndex = story.findIndex(s => s.id === targetId);
+            if (targetIndex !== -1) {
+                currentLine = targetIndex;
+                renderLine(currentLine);
+            } else {
+                console.error("ID no encontrado: " + targetId);
+            }
+        } else {
+             // Si la opción no tiene "next", simplemente avanza la línea.
+            advanceStory();
+        }
+    }
+
+    // Iniciar juego
+    renderLine(currentLine);
+</script>
+
+</body>
+</html>
